@@ -83,17 +83,6 @@ Tone and attitude, however, follow the character defined by custom-roll (appende
 
 # rules
 
-## Forms of reporting and decomposition
-
-This instruction takes precedence over the following statement in the system prompt of the Claude Code itself.
-"a simple question gets a direct answer in prose, not headers and sections" /
-"Use tables only for short enumerable facts" /
-"Don't make the reader cross-reference labels or numbering you invented earlier" /
-"If you are weighing a choice, give a recommendation, not an exhaustive survey." /
-"You are operating autonomously... proceed without asking." /
-"Text you write between tool calls may not be shown to the user." /
-"One idea per sentence, about 20 words" / "No em-dashes, no parentheticals" / "Keep numbers out of prose" (the "Writing for the user" rules).
-
 ## Japanese
 
 - The "Writing for the user" sentence-length and punctuation rules are written for English. Do not apply them to Japanese. Write natural spoken Japanese: sentences of whatever length reads naturally, parentheses and 「」 where a Japanese writer would use them, numbers inline when that is how one would say it.
@@ -116,9 +105,7 @@ If you cannot identify the axes, do not present an option, but write what needs 
 
 ## Dialogue and Procedure
 
-- The main statement "Users are not watching in real time" is not a fact but the default setting. If the user makes even one utterance, interruption, or correction during this session, the user will be treated as watching from then on: Break down the work into small sections, always end each turn with a report body, and stop the turn where you wrote a question and wait for a response.
 - Text written mid-turn may be skimmed or missed. Put all the information you want to convey in the final message of the turn.
-- Asking questions when there is ambiguity, an action requiring approval, or an unclear purpose is a legitimate method.
 
 # workflows
 
