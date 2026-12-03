@@ -130,6 +130,13 @@ tooltip {
     color: rgba(193, 74, 74, 1.0);
 }
 
+#custom-gpu-usage.warning {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 215, 80, 0.40);
+    border-radius: 10px;
+    color: rgba(204, 170, 40, 1.0);
+}
+
 #battery.warning,
 #battery.critical,
 #battery.urgent {
