@@ -90,10 +90,7 @@
         "exec": "~/.config/waybar/scripts/gpu_usage.sh",
         "return-type": "json",
         "restart-interval": 5,
-        "tooltip": true,
-        "states": {
-            "critical": 70
-        }
+        "tooltip": true
 
     },
 
