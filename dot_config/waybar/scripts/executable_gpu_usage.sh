@@ -6,7 +6,7 @@
 # Why --no-pc: the tooltip does not show the GRBM counters, and amdgpu_top notes
 # that sampling them alone shows up as about 2% GFX load on RDNA 4.
 # Why "class" and not config "states": waybar's custom module never applies
-# "states", so the critical threshold lives here.
+# "states", so the warning/critical thresholds live here.
 
 amdgpu_top -J --no-pc -s 2000 | jq -c --unbuffered '
   .devices[0] as $d
@@ -15,7 +15,7 @@ amdgpu_top -J --no-pc -s 2000 | jq -c --unbuffered '
   | {
       text: "gpu: \($gfx)%",
       percentage: $gfx,
-      class: (if $gfx >= 85 then "critical" else "" end),
+      class: (if $gfx >= 95 then "critical" elif $gfx >= 85 then "warning" else "" end),
       tooltip: ([
         "<b>\($d.Info.DeviceName)</b>",
         "GFX \($gfx)%  Memory \($d.gpu_activity.Memory.value)%  Media \($d.gpu_activity.MediaEngine.value)%",
