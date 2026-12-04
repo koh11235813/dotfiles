@@ -296,7 +296,8 @@
     "eli5@claude-community": true,
     "thermos@cursor-plugins": true,
     "typesafe@typesafe-ai": true,
-    "pstack@cursor-plugins": true
+    "pstack@cursor-plugins": true,
+    "discord-presence@claude-discord-mod": true
   },
   "extraKnownMarketplaces": {
     "openai-codex": {
@@ -331,6 +332,13 @@
       "source": {
         "source": "github",
         "repo": "koh11235813/i-have-adhd"
+      },
+      "autoUpdate": true
+    },
+    "claude-discord-mod": {
+      "source": {
+        "source": "github",
+        "repo": "koh11235813/claude-discord-mod"
       },
       "autoUpdate": true
     }
@@ -373,6 +381,11 @@
     "agents-md@builtin": {
       "options": {
         "instructionFiles": "claude-md-and-agents-md"
+      }
+    },
+    "discord-presence@claude-discord-mod": {
+      "options": {
+        "clientId": "1490350693796806838"
       }
     }
   },
