@@ -357,11 +357,13 @@ default_tools_approval_mode = "auto"
 # wire_api = "chat"
 
 [model_providers.opencode-go]
-# opencode-go gateway (OpenAI-compatible). API key は ~/.zshenv の OPENCODE_API_KEY を使う。
+# opencode-go gateway. API key は ~/.zshenv の OPENCODE_API_KEY を使う。
+# gateway が x-opencode-session ヘッダを必須とするため ~/.zshenv の OPENCODE_SESSION_ID を送る。
 name = "opencode-go"
 base_url = "https://opencode.ai/inference/go/openai/v1"
-wire_api = "chat"
+wire_api = "responses"
 env_key = "OPENCODE_API_KEY"
+env_http_headers = { "x-opencode-session" = "OPENCODE_SESSION_ID" }
 
 ################################################################################
 # Profiles
