@@ -3,8 +3,8 @@
 # UserPromptSubmit hook: モデルごとに prompts/by-model/ の断片を注入する。
 # default.md → <family>.md → <version>.md の順に、存在するものを全部つなげて出す。
 #   claude-opus-5-5[1m] → default.md + opus.md + opus-5-5.md
-# opus-5.md は opus-5-5 に継承させない。版ごとに挙動の向きが逆の項目があるため
-# （Opus 5 は委譲過多、Opus 5.5 は並列委譲が得意）、共通にしたいものだけ <family>.md に置く。
+# opus-5.md は opus-5-5 に継承させない。版ごとに調整の向きが変わる項目があるため
+# （委譲は Fable 5.1 には勧め、Fable 5.2 には勧めない）、共通にしたいものだけ <family>.md に置く。
 # mythos-<n> は fable-<n> の断片を読む。同じ番号の Fable と同じモデルなので、断片を別に持たない。
 # モデル名は model-state.sh が書いた ~/.claude/state/model.d/<session_id> から読む。
 

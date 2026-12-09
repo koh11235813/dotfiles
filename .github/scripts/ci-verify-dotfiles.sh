@@ -183,7 +183,7 @@ test -L "$O/custom-roll"
 test "$(readlink "$O/custom-roll")" = "../../.agents/custom-roll"
 cmp "$O/hooks/ng-patterns.tsv" "$SCRATCH_HOME/.claude/hooks/ng-patterns.tsv"
 grep -qF 'RQ[:：]' "$O/hooks/ng-patterns.tsv"
-for f in default sonnet-5-5 opus-5-5 opus-5 fable; do
+for f in default sonnet-5-5 opus-5-5 opus-5 fable fable-5-1; do
   cmp "$O/prompts/by-model/$f.md" "$SCRATCH_HOME/.claude/prompts/by-model/$f.md"
 done
 echo "PASS opencode-layout"
