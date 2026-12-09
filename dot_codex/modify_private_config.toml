@@ -21,12 +21,13 @@
 # Model and response behavior
 ################################################################################
 
-# Primary model. 高品質なコーディング作業を優先する。gpt-6-sol より効率がよいので 6.1 にする。
-model = "gpt-6.1-sol"
+# Primary model. 既定を DeepSeek V4.1 Flash (opencode-go) に変更。
+# 同一内容の [profiles.deepseek] を残しており、`codex --profile deepseek` で明示的に選ぶこともできる。
+model = "deepseek-v4.1-flash"
 personality = "friendly"
 # /review follows the current session model unless explicitly overridden.
 # review_model = "gpt-5.6-sol"
-model_provider = "openai"
+model_provider = "opencode-go"
 # Let Codex use model metadata so context limits track model updates.
 # model_context_window = 1000000
 # model_auto_compact_token_limit = 800000
@@ -355,6 +356,26 @@ default_tools_approval_mode = "auto"
 # base_url = "http://localhost:11434/v1"
 # wire_api = "chat"
 
+[model_providers.opencode-go]
+# opencode-go gateway. API key は ~/.zshenv の OPENCODE_API_KEY を使う。
+# gateway が x-opencode-session ヘッダを必須とするため ~/.zshenv の OPENCODE_SESSION_ID を送る。
+name = "opencode-go"
+base_url = "https://opencode.ai/inference/go/openai/v1"
+wire_api = "responses"
+env_key = "OPENCODE_API_KEY"
+env_http_headers = { "x-opencode-session" = "OPENCODE_SESSION_ID" }
+
+################################################################################
+# Profiles
+################################################################################
+
+# codex --profile deepseek で選ぶ deepseek プロファイル。
+# top-level の既定と同じ内容だが、明示的に選択できる状態にしておく。
+[profiles.deepseek]
+model = "deepseek-v4.1-flash"
+model_provider = "opencode-go"
+model_reasoning_effort = "high"
+
 ################################################################################
 # Skills and plugins
 ################################################################################
@@ -412,7 +433,7 @@ enabled = true
 # 出力する (= chezmoi 所有の) key を除いた残りを全て引き継ぐ (denylist 方式)。
 # Codex が新しい table を増やしても apply で消えない。
 # root の scalar key はここに出すと TOML として不正 (table の後に root key) なので table のみ。
-{{- $managed := list "agents" "apps" "features" "feedback" "history" "mcp_servers" "memories" "model_providers" "notice" "otel" "plugins" "sandbox_workspace_write" "shell_environment_policy" "tui" }}
+{{- $managed := list "agents" "apps" "features" "feedback" "history" "mcp_servers" "memories" "model_providers" "notice" "otel" "plugins" "profiles" "sandbox_workspace_write" "shell_environment_policy" "tui" }}
 {{- range $k, $v := $cur }}
 {{- if and (kindIs "map" $v) (not (has $k $managed)) }}
 
