@@ -5,12 +5,13 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
 
-// Resolve the SDK from the managed Pi release without installing project dependencies.
+// Resolve the SDK and TypeBox from the managed Pi release without installing project dependencies.
 export async function resolve(specifier, context, nextResolve) {
 	try {
 		return await nextResolve(specifier, context);
 	} catch (error) {
-		if (!specifier.startsWith("@earendil-works/") || error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+		const useManagedRelease = specifier.startsWith("@earendil-works/") || specifier === "typebox" || specifier.startsWith("typebox/");
+		if (!useManagedRelease || error.code !== "ERR_MODULE_NOT_FOUND") throw error;
 		const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 		const version = readFileSync(join(agentDir, "install", "current-version"), "utf8").trim();
 		return nextResolve(specifier, {
