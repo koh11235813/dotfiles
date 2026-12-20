@@ -5,7 +5,7 @@ Pi and Codex rewrite their own config files while running. `chezmoi apply` must 
 ## Sub-features
 
 - `pi-preserve` keeps the host's values and any unknown key, and adds only the defaults that are missing.
-- `codex-preserve` keeps `notify`, `projects`, `mcp_servers`, `plugins`, `writable_roots`, `shell_environment_policy.set`, `features.*`, and `tui.screen_reader_detection_done`.
+- `codex-preserve` keeps `notify`, `projects`, `mcp_servers`, `plugins`, `writable_roots`, `shell_environment_policy.set`, `features.*`, `tui.screen_reader_detection_done`, and `tui.status_line_provider`.
 - `codex-enforce` overrides `model` and `tui.theme` with the repo's values and drops `features.js_repl`.
 - `seeded-stable` shows `verify` is 0 after one apply over a seeded file.
 - `fresh-defaults` writes the defaults on an empty home.
@@ -54,6 +54,7 @@ js_repl = true
 
 [tui]
 screen_reader_detection_done = true
+status_line_provider = { server = "seed-statusline", tool = "statusline" }
 theme = "user-should-lose"
 TOML
 cp "$SCRATCH_HOME/.pi/agent/settings.json" "$EVIDENCE/pi-settings.before.json"
@@ -99,6 +100,7 @@ assert d["sandbox_workspace_write"]["writable_roots"] == ["/seed/root"]
 assert d["shell_environment_policy"]["set"] == {"SEED_ENV": "1"}
 assert d["features"]["seed_flag"] is True
 assert d["tui"]["screen_reader_detection_done"] is True
+assert d["tui"]["status_line_provider"] == {"server": "seed-statusline", "tool": "statusline"}
 assert d["model"] != "user-should-lose", d["model"]
 assert d["tui"]["theme"] != "user-should-lose", d["tui"]["theme"]
 assert "js_repl" not in d["features"], d["features"]

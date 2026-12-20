@@ -38,5 +38,7 @@ jobs:
         run: sh -c "$(curl -fsLS --retry 5 --retry-delay 5 --retry-all-errors https://get.chezmoi.io)" -- -b /usr/local/bin
       - name: Run Codex hook tests
         run: python3 dot_codex/hooks/tests/test_permission_review.py
+      - name: Run Codex statusline provider tests
+        run: python3 dot_codex/scripts/tests/test_statusline_tps.py
       - name: Run chezmoi dotfiles verification
         run: bash .github/scripts/ci-verify-dotfiles.sh
