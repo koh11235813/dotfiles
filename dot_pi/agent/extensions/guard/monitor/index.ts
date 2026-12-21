@@ -11,8 +11,9 @@
  */
 
 import { delimiter, join } from "node:path";
-import { StringEnum, Type } from "@earendil-works/pi-ai";
+import { StringEnum } from "@earendil-works/pi-ai";
 import { type BashSpawnHook, type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { createJobManager, type JobManager, type JobSummary, renderTail } from "./jobs.ts";
 
 export const EVENT_MESSAGE = "monitor-event";

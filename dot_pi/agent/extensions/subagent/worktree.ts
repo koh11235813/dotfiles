@@ -6,8 +6,8 @@
  * sample をコピーして直さないのは index.ts と同じ理由 (サンプル側の修正を取り込み損ねる)。登録を横取りして引数を足す。
  */
 
-import { Type } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 const DESCRIPTION =
 	"Set worktree: true to run each task (a chain shares one) in its own new git worktree under .pi-worktrees/, branched from HEAD, instead of the shared working directory. Use it when agents write files in parallel. Uncommitted changes of the current working tree are not in it, and node_modules, ports and environment variables are not separated. The result lists what each worktree changed; nothing is merged or removed automatically, and integration needs the user's approval. Cannot be combined with cwd.";

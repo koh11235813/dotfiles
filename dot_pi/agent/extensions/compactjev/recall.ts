@@ -5,8 +5,9 @@
  * ツール結果も原文で残っている。ここでは読むだけで、何も書かない。
  */
 
-import { contentText, Type } from "@earendil-works/pi-ai";
+import { contentText } from "@earendil-works/pi-ai";
 import { type ContextEditEntry, convertToLlm, type ExtensionAPI, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 /** 1 回の呼び出しで返す本文の字数。超える分は offset で続きを取る。 */
 const RECALL_MAX_CHARS = 10000;
