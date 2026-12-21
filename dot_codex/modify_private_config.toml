@@ -5,7 +5,7 @@
      Codex/host 所有 (実ファイルの値を引き継ぐ): mcp_servers, plugins, notify,
        shell_environment_policy.set, sandbox_workspace_write.writable_roots,
        features 直下 (code_mode / js_repl / reasoning_effort_override を除く), tui.model_availability_nux,
-       tui.screen_reader_detection_done,
+       tui.screen_reader_detection_done, tui.status_line_provider,
        上記以外の top-level table 全て (desktop / marketplaces / projects / hooks など)
      chezmoi 所有: それ以外
    $cur は現在の実ファイル。fresh host (stdin 空) では既定値を出す。
@@ -204,6 +204,18 @@ vim_mode_default = true
 # animations は上で明示しているので、検出しても Codex は animations を書かない。
 {{ if and (hasKey $cur "tui") (hasKey $cur.tui "screen_reader_detection_done") -}}
 screen_reader_detection_done = {{ toJson $cur.tui.screen_reader_detection_done }}
+{{ end -}}
+
+# status_line_provider は /statusline で provider を選ぶと Codex が書く (config/src/types.rs:957-974)。
+# provider の MCP server は mcp_servers に登録するのでホストごとに有無が違う。固定値にせず実ファイルから引き継ぐ。
+# 値は文字列 "default" か {server, tool} の inline table で、toJson の出力は inline table として TOML にならない。
+{{ if and (hasKey $cur "tui") (hasKey $cur.tui "status_line_provider") -}}
+{{   $p := $cur.tui.status_line_provider -}}
+{{   if kindIs "string" $p -}}
+status_line_provider = {{ toJson $p }}
+{{   else -}}
+status_line_provider = { server = {{ toJson $p.server }}, tool = {{ toJson $p.tool }} }
+{{   end -}}
 {{ end -}}
 
 # tui.model_availability_nux は Codex が「新モデル案内を表示済み」として tui の中に書く。
