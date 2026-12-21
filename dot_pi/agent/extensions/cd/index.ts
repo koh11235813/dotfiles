@@ -1,6 +1,6 @@
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
@@ -38,6 +38,8 @@ export default function (pi: ExtensionAPI) {
 			const next = SessionManager.create(target);
 			const file = next.getSessionFile()!;
 			const header = { ...next.getHeader()!, ...(existsSync(source) ? { parentSession: source } : {}) };
+			// Pi 1.10 は最初の保存までセッションディレクトリを作らない。
+			mkdirSync(dirname(file), { recursive: true });
 			writeFileSync(file, `${[header, ...entries].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 			await ctx.switchSession(file, {
