@@ -37,7 +37,7 @@ function readRolls(): Roll[] {
 export default function customRoll(pi: ExtensionAPI) {
 	let roll: Roll | undefined;
 	pi.registerFlag("roll", {
-		description: "Use this custom-roll role (file name without .md) instead of a random one",
+		description: "custom-roll role to use: a file name without .md, or auto for a random one",
 		type: "string",
 	});
 	function restore(ctx: ExtensionContext, startup: boolean) {
@@ -49,18 +49,21 @@ export default function customRoll(pi: ExtensionAPI) {
 		}
 		const requested = pi.getFlag("roll");
 		// Pi keeps the flag for the whole process, so sessions opened later must not be switched by it.
-		if (roll && (!startup || requested === undefined)) return;
+		if (requested === undefined || (roll && (!startup || requested === "auto"))) return;
 		const rolls = readRolls();
-		let chosen = rolls.find(({ name }) => name === `${requested}.md`);
-		if (requested !== undefined && !chosen) {
-			const available = rolls.map(({ name }) => name.slice(0, -".md".length)).join(", ") || "(none)";
+		if (requested === "auto" && !rolls.length) return;
+		const chosen = requested === "auto"
+			? rolls[randomInt(rolls.length)]
+			: rolls.find(({ name }) => name === `${requested}.md`);
+		if (!chosen) {
+			const available = ["auto", ...rolls.map(({ name }) => name.slice(0, -".md".length))].join(", ");
 			const message = `custom-roll: unknown roll "${requested}". Available: ${available}`;
 			// notify() does nothing in print and JSON modes.
 			if (ctx.hasUI) ctx.ui.notify(message, "warning");
 			else console.error(message);
+			return;
 		}
-		if (!chosen && !roll && rolls.length) chosen = rolls[randomInt(rolls.length)];
-		if (!chosen || chosen.name === roll?.name) return;
+		if (chosen.name === roll?.name) return;
 		roll = chosen;
 		pi.appendEntry("custom-roll", roll);
 	}
