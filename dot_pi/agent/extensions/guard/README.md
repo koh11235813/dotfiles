@@ -98,13 +98,13 @@ bubblewrap は mount point にしたものを消せなくするので、「塞�
 書けなかったときの errno の文面は OS で違う。Linux は `Device or resource busy`、macOS は `Operation not permitted` (下の `<errno>`)。
 
 - 失敗で終わるもの: `git config` (終了コード 4。macOS・Linux とも)、`git remote add` (128)、`git sparse-checkout init` (1)、`git submodule init`、`git submodule update` (128。取得済みの submodule でも、毎回 git dir の config に `core.worktree` を書き直すため)。submodule の中での commit・fetch・checkout は通る。
-- **error の行は出るのに、成功の文面と終了コード 0 で終わり、設定だけが落ちるもの**: `git branch -u`、`git push -u`、`git checkout -b <名前> origin/<枝>`、`git switch -c <名前> --track origin/<枝>`、remote 追跡の枝を自動で作る `git switch <枝>`、`git submodule add`。stderr に `error: could not write config file .git/config: <errno>` が 2 行出たうえで、stdout に `branch '<名前>' set up to track 'origin/<枝>'.` が出て、終了コード 0 で終わる (macOS 27.2 の git 2.54.0 で、先の 4 つについて確かめた)。git の側が、config を書く関数の戻り値を負のときしか失敗として見ておらず、書けなかったときの値は正だから (git 2.54 の `branch.c`。`git config` の終了コード 4 がその値)。追跡は設定されておらず、後の `git pull` が `There is no tracking information for the current branch` で失敗する。
+- **error の行は出るのに、成功の文面と終了コード 0 で終わり、設定だけが落ちるもの**: `git branch -u`、`git push -u`、`git checkout -b <名前> origin/<枝>`、`git switch -c <名前> --track origin/<枝>`、remote 追跡の枝を自動で作る `git switch <枝>`、`git submodule add`。stderr に config を書けなかった error が 2 〜 3 行出たうえで、stdout に `branch '<名前>' set up to track 'origin/<枝>'.` が出て (`git submodule add` では出ない)、終了コード 0 で終わる。error の文面は git の版で違い、2.54.0 は `error: could not write config file .git/config: <errno>` (macOS 27.2 で、先の 4 つについて確かめた)、2.98.0 は `error: file .git/config unwritable: <errno>` (macOS 27.3 で、6 つとも確かめた)。git の側が、config を書く関数の戻り値を負のときしか失敗として見ておらず、書けなかったときの値は正だから (git 2.54 の `branch.c`。`git config` の終了コード 4 がその値)。追跡は設定されておらず、後の `git pull` が `There is no tracking information for the current branch` で失敗する。
 
 どちらも `!` で自分で打つか、full で行う。
 
 **bash の結果への書き足し (full 以外)。** 上の読み違えと、消せない理由が出力から分からないことへの手当て。git の設定や環境変数で、書けなかった git を非ゼロ終了にする手は無かったので、結果のほうに書く。bash ツールの結果 (`tool_result`) に次の行があれば、guard が末尾に英語の説明を足す。
 
-- `could not write config file <パス>: ...` の行で、パスが `.git/config` か `.git/modules/<名前>/config` で終わるもの、または guard が守っている config (common dir が `.git` という名前でないリポジトリの分。絶対パスか、Pi の cwd からの相対として照らす)。足す説明は `guard[git-locked]: git could not write .git/config, so the setting above was NOT saved, even if git printed a success message and exited with code 0. ...`。要るなら人に sandbox の外で打ってもらう、と続く。
+- `could not write config file <パス>: ...` か `file <パス> unwritable: ...` の行で、パスが `.git/config` か `.git/modules/<名前>/config` で終わるもの、または guard が守っている config (common dir が `.git` という名前でないリポジトリの分。絶対パスか、Pi の cwd からの相対として照らす)。足す説明は `guard[git-locked]: git could not write .git/config, so the setting above was NOT saved, even if git printed a success message and exited with code 0. ...`。要るなら人に sandbox の外で打ってもらう、と続く。
 - `.git/config` か `.git/hooks` のパスを含み、文面が `Operation not permitted` / `Device or resource busy` / `Read-only file system` の行 (`rm`、`git clean`、`mv`、リダイレクトが断られた行)。足す説明は `guard[git-locked]: The sandbox keeps .git/config and .git/hooks read-only, so they, and the repository directory that contains them, cannot be written, removed or moved from here; ...`。
 - 行が何本あっても、説明は種類ごとに 1 つ。既に同じ説明が入っている結果には足し直さない。full では足さない (sandbox が無く、書けている)。
 
@@ -114,9 +114,9 @@ bubblewrap は mount point にしたものを消せなくするので、「塞�
 - monitor の job の出力 (`monitor` / `jobs` ツール) には足さない。
 - 足すのはモデルが読む側 (`content`) だけ。bash を呼んだスクリプトが読む側 (Pi 1.2.0 の bash が返す `structuredContent` の `output` と `exit_code`) はそのまま返し、説明は入れない。そちらだけを読む呼び出し元には届かない。
 - 親ディレクトリを動かそうとした拒否は、行に `.git` のパスが出ないので拾えない。`mv sub sub2` は macOS で `mv: rename sub to sub2: Operation not permitted` とだけ出る (macOS 27.2 で実測)。`.git` のパスが出ない `Operation not permitted` に足すと、guard と関係ない拒否にも付くので、足していない。
-- 見ているのは英語の文面。翻訳された git や coreutils の文面 (`LANG` が英語でないホスト) は拾えない。macOS の Apple Git は `LANG=ja_JP.UTF-8` でも英語で出した。Linux では確かめていない。
+- 見ているのは英語の文面。翻訳された git や coreutils の文面 (`LANG` が英語でないホスト) は拾えない。macOS の Apple Git は `LANG=ja_JP.UTF-8` でも英語で出した。Homebrew の git 2.98.0 は訳して出し、errno だけ英語なので、保存されていないという説明の代わりに 2 つめの説明 (消せない・動かせない) が付く。Linux では確かめていない。
 - 拾う行は、モデルのコマンドも、`cat` したファイルの中身も出せる。偽って足させても、得るのは上の固定の文 2 つだけで、出力から写したもの (パスや errno の文面) は説明に入れていない。guard の状態も変わらず、確認も出ない。ただし文は「人に sandbox の外で打ってもらう」ことを勧めるので、信用できない内容を表示した結果にこの説明が付くことはある。何を外で打つかは、人が出力ではなく自分で確かめて決めること。
-- readonly でも足す。readonly では git の場所に限らずどこにも書けず、`git branch -u` は lock を作る段で失敗して別の文面 (`error: could not lock config file .git/config: Operation not permitted`) と終了コード 1 で終わるので、1 つめは出ない (どこにも書けない sandbox-exec の中で実測)。2 つめは `rm -rf` の出力に付くが、readonly では消せない理由は config と hooks に限らない。
+- readonly でも足す。readonly では git の場所に限らずどこにも書けない。git 2.54.0 の `git branch -u` は lock を作る段で失敗して別の文面 (`error: could not lock config file .git/config: Operation not permitted`) と終了コード 1 で終わるので、1 つめは出ない (どこにも書けない sandbox-exec の中で実測)。2.98.0 は lock の前に断って normal と同じ文面と終了コード 0 で終わるので、1 つめも出る (リポジトリに書けない sandbox-exec の中で実測)。2 つめは `rm -rf` の出力に付くが、readonly では消せない理由は config と hooks に限らない。
 - 説明の文面と、どの行で付くかは、テスト用の host に `tool_result` を流して確かめた。実物の sandbox で `git branch -u` と `rm -rf <リポジトリ>` を走らせた出力に付くことも macOS 27.2 で確かめた (`tests/sandbox.test.ts`)。Linux の文面 (`Device or resource busy`、`Read-only file system`、GNU の `rm: cannot remove '...'`) は合成した文面でだけ確かめている。実物の Pi 越しには動かしていない。
 hooks ディレクトリが無いリポジトリでは、Linux の sandbox が mount 先として空の `hooks` を作る (git は空の hooks を hook 無しとして扱う)。macOS の sandbox は何も作らず、パスで拒否するだけなので、`hooks` は無いまま。
 `hooks` が切れた symlink (共有の hooks へ向けていて、その先が消えた) のときは、何も重ねずに飛ばす。重ねようとすると bubblewrap が起動に失敗し、どのコマンドも走らなくなるため。その `hooks` は塞がれていない。
@@ -142,6 +142,8 @@ Pi の既定は Pi のプロセス内 (Node の fs) で動き、sandbox の外�
 - 書ける場所、書かせない git の場所、読ませない場所は bash と同じ表。edit が読む分も sandbox の中なので、読ませない場所の中身が diff で返ることも無い。読ませない場所は書ける場所から必ず外れるので、実際には edit は読む前の確かめで止まる (中は無いように見え、`Error code: ENOENT` になる)。読む段そのものが中身を返さないことは、同じ I/O を直に呼ぶテストで確かめている。
 - 確認 (`outside-write-roots`、`git-locked`、`read-denied`、`chezmoi-target`) で人が承認した呼び出しは、sandbox を通さずに Pi のプロセス内で行う。承認されるのは sandbox が止める先なので、中で行うと承認が嘘になる。承認は「その呼び出しの id」と「判定したパス」の両方に結び、1 回で消す。sandbox を通さないのは人が承認したときだけで、モデルの側からは選べない。
 - sandbox が使えないホストでは、bash と同じく full 以外の edit / write を遮断する。sandbox 無しのまま Pi のプロセス内の fs で書くことは無い。
+- 判定するのは Pi 1.11 が実際に開くパス。write は書かれたとおりの名前 (先頭の `@` も Unicode の空白も名前の一部)、edit は書かれた名前が無ければ別表記 (曲がった引用符、NFD、普通の空白など) を順に探して最初に在るもの。規則の確認に出すのも、承認を結ぶのも、この開くほうのパス (ask の「毎回の確認」は、引数を書かれたまま出す)。sandbox の中の edit には、判定したパス以外の候補を無いものとして見せる。SDK が手順を export していないので `index.ts` に写しがあり、テストが動いている release の実物と突き合わせる。
+- **Pi 1.10 以前とは組み合わせない。** 1.10 は先頭の `@` を外すので、`@~/.ssh/...` の read を guard は cwd の中の名前と判定し、Pi は `~/.ssh/...` を確認なしで読む。
 - 1 回の write は sandbox を 2 回 (`mkdir -p` と書き込み)、edit は 3 回 (確かめる・読む・書く) 起こす。
 - 中で使う道具は `/bin/bash`・`/bin/cat`・`/bin/mkdir` の絶対パスで、環境変数は渡さない。
 - 捨てた案: パス判定を厳しくする (symlink を解決してから比べるのは今もしていて、ずれるのは判定と書き込みの間)、書く直前に `realpath` で確かめ直す (確かめてから開くまでの間が残る)、承認された呼び出しのためにそのパスだけ書ける sandbox を組む (bubblewrap は無いファイルを「作れる」ようにできず、親ディレクトリごと開けることになる)。
