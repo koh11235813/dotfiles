@@ -1,0 +1,19 @@
+# Select with: codex --profile opencode-go
+# Go plan の model は https://opencode.ai/inference/go/v1/models で引ける。
+# monthly_usage が多い (go: 100) ので deepseek-v4.1-flash にする。
+model = "deepseek-v4.1-flash"
+model_provider = "opencode-go"
+# model_context_window だけでは fallback の 272000 で切り詰められる。1M は catalog 側で渡す。
+# 相対パスは CODEX_HOME 基準。
+model_catalog_json = "opencode-go.models.json"
+
+[model_providers.opencode-go]
+name = "OpenCode Go"
+# Go の docs では、model 側の API と違っても Console が変換する。
+# ただし grok-4.7 は Codex の custom 型 tool を 422 で拒否した (2026-12-22)。
+base_url = "https://opencode.ai/inference/go/openai/v1"
+wire_api = "responses"
+
+[model_providers.opencode-go.auth]
+command = "sh"
+args = ["-c", "printf '%s\\n' \"$OPENCODE_API_KEY\""]
