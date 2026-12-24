@@ -13,7 +13,7 @@ function isRoll(data: unknown): data is Roll {
 		typeof roll.content === "string" && !!roll.content.trim();
 }
 
-function chooseRoll(): Roll | undefined {
+function readRolls(): Roll[] {
 	const agentDir = (process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"))
 		.replace(/^~(?=\/|$)/, homedir());
 	const dir = join(agentDir, "custom-roll");
@@ -31,25 +31,41 @@ function chooseRoll(): Roll | undefined {
 	} catch {
 		// A missing or inaccessible optional role directory must not stop Pi.
 	}
-	return rolls.length ? rolls[randomInt(rolls.length)] : undefined;
+	return rolls;
 }
 
 export default function customRoll(pi: ExtensionAPI) {
 	let roll: Roll | undefined;
-	function restore(ctx: ExtensionContext) {
+	pi.registerFlag("roll", {
+		description: "Use this custom-roll role (file name without .md) instead of a random one",
+		type: "string",
+	});
+	function restore(ctx: ExtensionContext, startup: boolean) {
 		roll = undefined;
 		for (const entry of ctx.sessionManager.getBranch()) {
 			if (entry.type === "custom" && entry.customType === "custom-roll" && isRoll(entry.data)) {
 				roll = entry.data;
 			}
 		}
-		if (!roll) {
-			roll = chooseRoll();
-			if (roll) pi.appendEntry("custom-roll", roll);
+		const requested = pi.getFlag("roll");
+		// Pi keeps the flag for the whole process, so sessions opened later must not be switched by it.
+		if (roll && (!startup || requested === undefined)) return;
+		const rolls = readRolls();
+		let chosen = rolls.find(({ name }) => name === `${requested}.md`);
+		if (requested !== undefined && !chosen) {
+			const available = rolls.map(({ name }) => name.slice(0, -".md".length)).join(", ") || "(none)";
+			const message = `custom-roll: unknown roll "${requested}". Available: ${available}`;
+			// notify() does nothing in print and JSON modes.
+			if (ctx.hasUI) ctx.ui.notify(message, "warning");
+			else console.error(message);
 		}
+		if (!chosen && !roll && rolls.length) chosen = rolls[randomInt(rolls.length)];
+		if (!chosen || chosen.name === roll?.name) return;
+		roll = chosen;
+		pi.appendEntry("custom-roll", roll);
 	}
-	pi.on("session_start", (_event, ctx) => restore(ctx));
-	pi.on("session_tree", (_event, ctx) => restore(ctx));
+	pi.on("session_start", (event, ctx) => restore(ctx, event.reason === "startup"));
+	pi.on("session_tree", (_event, ctx) => restore(ctx, false));
 	pi.on("before_agent_start", (event) => {
 		if (roll) event.systemPromptOptions.sections.custom_roll = roll.content;
 		else delete event.systemPromptOptions.sections.custom_roll;
