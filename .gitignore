@@ -18,6 +18,7 @@ dot_config/zed/themes/
 .hermes
 .agent
 .venv
+dot_codex/private_strata.config.toml
 
 # zed: not synced (host-specific ssh profiles, app state)
 dot_config/zed/

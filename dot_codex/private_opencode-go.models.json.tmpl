@@ -1,0 +1,80 @@
+{{- /*
+   opencode-go profile の model_catalog_json。
+   Codex は catalog に無い model を fallback metadata (model_info_from_slug) で扱い、その max_context_window は 272000。
+   model_context_window はその max で切り詰められるので (models-manager/src/model_info.rs)、1M にするには catalog が要る。
+   catalog は bundled の一覧を置き換え、各 model に base_instructions が無いと load で拒否される。
+   よって fallback と同じ値を並べ、context の 2 つだけを Go の値にする。
+
+   context は https://opencode.ai/inference/go/v1/models の limit.context (2026-12-22 取得)。
+   type が chat の model だけを載せる。decision / embedding は Codex から使えない。
+   base_instructions は codex-cli 0.180.0-alpha.8 の fallback が送る prompt の写しで、Codex を更新すると古くなる。
+*/ -}}
+{{- $instructions := include ".chezmoitemplates/codex-local-model-instructions.md" -}}
+{{- $context := dict
+  "beam-contributor" 1048576
+  "claude-haiku-5-5" 1000000
+  "deepseek-v4-pro" 1000000
+  "deepseek-v4.1-flash" 1000000
+  "deepseek-v4.1-flash-fast" 1000000
+  "gemini-4-argon" 1048576
+  "glm-5.3" 1000000
+  "glm-5.3-fast" 1000000
+  "glm-5.3-flash" 1000000
+  "glm-5.4" 1000000
+  "gpt-5.6-luna" 1050000
+  "gpt-6-luna" 1050000
+  "grok-4.7" 500000
+  "hy4" 1048576
+  "hy4-flash" 1048576
+  "iceman-contributor-free" 1048576
+  "kimi-k3" 1048576
+  "kimi-k3.1-pro" 1048576
+  "kimi-k3.1-pro-fast" 1048576
+  "longcat-2.5" 1000000
+  "mimo-v2.6-flash" 1048576
+  "mimo-v2.6-pro" 1048576
+  "minimax-m3" 1000000
+  "minimax-m3.1-flash" 1000000
+  "minimax-m4" 1000000
+  "muse-ember-1.1" 1048576
+  "qwen3.7-plus" 1000000
+  "qwen3.8-flash" 1000000
+  "qwen3.8-max" 1000000
+  "qwen4-max" 1000000
+  "step-5" 1000000
+  "subq-savant-1.4-free" 4194304
+-}}
+{{- $models := list -}}
+{{- range $slug := keys $context | sortAlpha -}}
+{{-   $window := index $context $slug -}}
+{{-   $models = append $models (dict
+        "slug" $slug
+        "display_name" $slug
+        "supported_reasoning_levels" (list)
+        "shell_type" "unified_exec"
+        "visibility" "none"
+        "supported_in_api" true
+        "priority" 99
+        "additional_speed_tiers" (list)
+        "service_tiers" (list)
+        "include_skills_usage_instructions" false
+        "include_plugin_usage_instructions" false
+        "include_apps_usage_instructions" false
+        "supports_reasoning_summary_parameter" true
+        "default_reasoning_summary" "auto"
+        "support_verbosity" false
+        "web_search_tool_type" "text"
+        "truncation_policy" (dict "mode" "bytes" "limit" 10000)
+        "supports_image_detail_original" false
+        "context_window" $window
+        "max_context_window" $window
+        "effective_context_window_percent" 95
+        "experimental_supported_tools" (list)
+        "input_modalities" (list "text" "image")
+        "supports_search_tool" false
+        "supports_experimental_context" false
+        "use_responses_lite" false
+        "supports_reasoning_effort_updates" false
+        "base_instructions" $instructions) -}}
+{{- end -}}
+{{ dict "models" $models | toPrettyJson }}
