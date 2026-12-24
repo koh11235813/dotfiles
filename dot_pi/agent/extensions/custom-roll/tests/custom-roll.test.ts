@@ -20,13 +20,13 @@ function setup(t: TestContext) {
 	let branch: Array<{ type: string; customType?: string; data?: unknown }> = [];
 	const saved: typeof branch = [];
 	const handlers = new Map<string, Function>();
-	const registered = new Map<string, string>();
+	const registered = new Map<string, { type: string; default?: string }>();
 	const flags = new Map([["roll", "auto"]]);
 	const warnings: string[] = [];
 	const pi = {
-		registerFlag: (name: string, options: { type: string }) => registered.set(name, options.type),
-		// Like Pi, only a flag registered as a string yields the given value.
-		getFlag: (name: string) => registered.get(name) === "string" ? flags.get(name) : undefined,
+		registerFlag: (name: string, options: { type: string; default?: string }) => registered.set(name, options),
+		// Like Pi, only a flag registered as a string yields the given value, or else its default.
+		getFlag: (name: string) => registered.get(name)?.type === "string" ? flags.get(name) ?? registered.get(name)?.default : undefined,
 		on: (event: string, handler: Function) => handlers.set(event, handler),
 		appendEntry: (customType: string, data: unknown) => {
 			const entry = { type: "custom", customType, data };
@@ -217,6 +217,33 @@ test("--roll auto は起動時に開いた既存セッションの保存済み�
 	app.start("startup");
 	assert.equal(app.prompt().custom_roll, "Saved tone.");
 	assert.deepEqual(app.saved, []);
+});
+
+test("--roll auto は新規セッションごとに選び直し、同じ口調に固定しない", (t) => {
+	const app = setup(t);
+	for (const name of ["one", "two", "three"]) writeFileSync(join(app.rollDir, `${name}.md`), `Tone ${name}.`);
+	const seen = new Set<string>();
+	// 200 draws miss one of three roles with a probability below 1e-34.
+	for (let i = 0; i < 200; i++) {
+		app.setBranch([]);
+		app.start("new");
+		seen.add(app.prompt().custom_roll);
+	}
+	assert.deepEqual([...seen].sort(), ["Tone one.", "Tone three.", "Tone two."]);
+});
+
+test("--roll は、起動後に移った先に保存済みの口調がなければ使われる", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	for (const value of ["auto", "one"]) {
+		app.flag(value);
+		for (const move of [() => app.start("resume"), () => app.start("fork"), () => app.start("reload"), () => app.tree()]) {
+			app.setBranch([]);
+			move();
+			assert.equal(app.prompt().custom_roll, "Tone one.");
+			assert.deepEqual(app.saved.at(-1), savedRoll("one.md", "Tone one."));
+		}
+	}
 });
 
 test("--roll で指定した口調を新規セッションで使い、/new でも使い続ける", (t) => {
