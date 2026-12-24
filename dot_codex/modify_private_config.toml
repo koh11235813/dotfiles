@@ -21,8 +21,8 @@
 # Model and response behavior
 ################################################################################
 
-# Primary model. 高品質なコーディング作業を優先する。gpt-6-sol より効率がよいので 6.1 にする。
-model = "gpt-6.1-sol"
+# Primary model.
+model = "gpt-6.3-astra"
 personality = "friendly"
 # /review follows the current session model unless explicitly overridden.
 # review_model = "gpt-5.6-sol"
@@ -31,7 +31,7 @@ model_provider = "openai"
 # model_context_window = 1000000
 # model_auto_compact_token_limit = 800000
 
-model_reasoning_effort = "high"
+model_reasoning_effort = "low"
 plan_mode_reasoning_effort = "max"
 model_verbosity = "medium"
 # model_reasoning_summary = "auto" # auto | concise | detailed | none
