@@ -20,7 +20,13 @@ function setup(t: TestContext) {
 	let branch: Array<{ type: string; customType?: string; data?: unknown }> = [];
 	const saved: typeof branch = [];
 	const handlers = new Map<string, Function>();
+	const registered = new Map<string, { type: string; default?: string }>();
+	const flags = new Map([["roll", "auto"]]);
+	const warnings: string[] = [];
 	const pi = {
+		registerFlag: (name: string, options: { type: string; default?: string }) => registered.set(name, options),
+		// Like Pi, only a flag registered as a string yields the given value, or else its default.
+		getFlag: (name: string) => registered.get(name)?.type === "string" ? flags.get(name) ?? registered.get(name)?.default : undefined,
 		on: (event: string, handler: Function) => handlers.set(event, handler),
 		appendEntry: (customType: string, data: unknown) => {
 			const entry = { type: "custom", customType, data };
@@ -28,11 +34,17 @@ function setup(t: TestContext) {
 			saved.push(entry);
 		},
 	};
-	const ctx = { sessionManager: { getBranch: () => branch } };
+	const ctx = {
+		hasUI: true,
+		sessionManager: { getBranch: () => branch },
+		ui: { notify: (message: string) => warnings.push(message) },
+	};
 	const load = () => customRoll(pi as unknown as ExtensionAPI);
 	load();
 	return {
-		agentDir, rollDir, saved, load,
+		agentDir, rollDir, saved, warnings, load, ctx,
+		flag: (value: string) => flags.set("roll", value),
+		noFlag: () => flags.delete("roll"),
 		setBranch: (entries: typeof branch) => { branch = entries; },
 		start: (reason = "startup") => handlers.get("session_start")!({ type: "session_start", reason }, ctx),
 		tree: () => handlers.get("session_tree")!({ type: "session_tree" }, ctx),
@@ -44,7 +56,7 @@ function setup(t: TestContext) {
 	};
 }
 
-test("新規セッションで選んだ口調を保存してプロンプトに反映する", (t) => {
+test("--roll auto は新規セッションで選んだ口調を保存してプロンプトに反映する", (t) => {
 	const app = setup(t);
 	writeFileSync(join(app.rollDir, "one.md"), "Speak gently.\n");
 	app.start();
@@ -177,4 +189,134 @@ test("保存 entry は検証し、別タイプや不正値を無視して最新�
 	app.start("resume");
 	assert.equal(app.prompt().custom_roll, "Saved tone.");
 	assert.equal(app.saved.length, 0);
+});
+
+function savedRoll(name: string, content: string) {
+	return { type: "custom", customType: "custom-roll", data: { version: 1, name, content } };
+}
+
+test("--roll がなければ口調を選ばず、保存済みの口調だけを復元する", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	app.noFlag();
+	for (const move of [() => app.start("startup"), () => app.start("new"), () => app.tree()]) {
+		move();
+		assert.deepEqual(app.prompt(), { other: "Keep me" });
+	}
+	app.setBranch([savedRoll("saved.md", "Saved tone.")]);
+	app.start("startup");
+	assert.equal(app.prompt().custom_roll, "Saved tone.");
+	assert.deepEqual(app.saved, []);
+	assert.deepEqual(app.warnings, []);
+});
+
+test("--roll auto は起動時に開いた既存セッションの保存済みの口調を変えない", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	app.setBranch([savedRoll("saved.md", "Saved tone.")]);
+	app.start("startup");
+	assert.equal(app.prompt().custom_roll, "Saved tone.");
+	assert.deepEqual(app.saved, []);
+});
+
+test("--roll auto は新規セッションごとに選び直し、同じ口調に固定しない", (t) => {
+	const app = setup(t);
+	for (const name of ["one", "two", "three"]) writeFileSync(join(app.rollDir, `${name}.md`), `Tone ${name}.`);
+	const seen = new Set<string>();
+	// 200 draws miss one of three roles with a probability below 1e-34.
+	for (let i = 0; i < 200; i++) {
+		app.setBranch([]);
+		app.start("new");
+		seen.add(app.prompt().custom_roll);
+	}
+	assert.deepEqual([...seen].sort(), ["Tone one.", "Tone three.", "Tone two."]);
+});
+
+test("--roll は、起動後に移った先に保存済みの口調がなければ使われる", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	for (const value of ["auto", "one"]) {
+		app.flag(value);
+		for (const move of [() => app.start("resume"), () => app.start("fork"), () => app.start("reload"), () => app.tree()]) {
+			app.setBranch([]);
+			move();
+			assert.equal(app.prompt().custom_roll, "Tone one.");
+			assert.deepEqual(app.saved.at(-1), savedRoll("one.md", "Tone one."));
+		}
+	}
+});
+
+test("--roll で指定した口調を新規セッションで使い、/new でも使い続ける", (t) => {
+	const app = setup(t);
+	for (const name of ["one", "two", "three"]) writeFileSync(join(app.rollDir, `${name}.md`), `Tone ${name}.`);
+	// Naming every role in turn leaves no choice that a random draw could keep matching.
+	for (const name of ["one", "two", "three", "one", "two", "three", "one", "two", "three"]) {
+		app.flag(name);
+		for (const reason of ["startup", "new"]) {
+			app.setBranch([]);
+			app.start(reason);
+			assert.equal(app.prompt().custom_roll, `Tone ${name}.`);
+			assert.deepEqual(app.saved.at(-1), savedRoll(`${name}.md`, `Tone ${name}.`));
+		}
+	}
+	assert.deepEqual(app.warnings, []);
+});
+
+test("--roll は起動時に開いた既存セッションの口調を切り替え、次の復元にも残す", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "two.md"), "Tone two.");
+	app.setBranch([savedRoll("one.md", "Tone one.")]);
+	app.flag("two");
+	app.start("startup");
+	assert.equal(app.prompt().custom_roll, "Tone two.");
+	app.start("reload");
+	assert.equal(app.prompt().custom_roll, "Tone two.");
+	assert.deepEqual(app.saved, [savedRoll("two.md", "Tone two.")]);
+});
+
+test("--roll が保存済みの口調と同じなら、保存した本文を使い続ける", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Changed tone.");
+	app.setBranch([savedRoll("one.md", "Original tone.")]);
+	app.flag("one");
+	app.start("startup");
+	assert.equal(app.prompt().custom_roll, "Original tone.");
+	assert.deepEqual(app.saved, []);
+});
+
+test("--roll は起動後に移った先の保存済みの口調を変えない", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "two.md"), "Tone two.");
+	app.flag("two");
+	app.setBranch([savedRoll("one.md", "Tone one.")]);
+	for (const move of [() => app.start("resume"), () => app.start("fork"), () => app.start("reload"), () => app.tree()]) {
+		move();
+		assert.equal(app.prompt().custom_roll, "Tone one.");
+	}
+	assert.deepEqual(app.saved, []);
+});
+
+test("--roll に合う口調がなければ候補名を警告し、指定がないときと同じ動作をする", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	app.flag("../one");
+	app.start("startup");
+	assert.deepEqual(app.prompt(), { other: "Keep me" });
+	assert.deepEqual(app.saved, []);
+	assert.deepEqual(app.warnings, ['custom-roll: unknown roll "../one". Available: auto, one']);
+	app.setBranch([savedRoll("saved.md", "Saved tone.")]);
+	app.start("startup");
+	assert.equal(app.prompt().custom_roll, "Saved tone.");
+	assert.equal(app.warnings.length, 2);
+});
+
+test("UI のないモードでは、--roll の警告を標準エラーに出す", (t) => {
+	const app = setup(t);
+	writeFileSync(join(app.rollDir, "one.md"), "Tone one.");
+	const error = t.mock.method(console, "error", () => {});
+	app.ctx.hasUI = false;
+	app.flag("two");
+	app.start("startup");
+	assert.deepEqual(error.mock.calls.map((call) => call.arguments), [['custom-roll: unknown roll "two". Available: auto, one']]);
+	assert.deepEqual(app.warnings, []);
 });
