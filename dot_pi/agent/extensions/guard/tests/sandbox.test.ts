@@ -635,8 +635,9 @@ test("sandboxの中からは.git/hooksと.git/configを書けず、commitなど�
 	const done = await main.run(work);
 	assert.equal(done.text.trim(), "2", done.text);
 	// upstream の設定は config に書けないのに、git は成功の文面と終了コード 0 を返す (README に書いてある挙動)。
-	const tracked = await main.run("git branch -u @{-1} 2>&1; echo code=$?");
-	assert.match(tracked.text, /could not write config file[\s\S]*set up to track[\s\S]*code=0/);
+	const tracked = await main.run("LC_ALL=C git branch -u @{-1} 2>&1; echo code=$?");
+	// 文面は git の版で違う (2.98 は後のほう)。
+	assert.match(tracked.text, /(could not write config file \.git\/config|file \.git\/config unwritable): [\s\S]*set up to track[\s\S]*code=0/);
 	assert.equal(readFileSync(join(root, ".git", "config"), "utf8"), config);
 	// その出力が bash の結果として戻るときに、設定が保存されていないことの説明が足される。
 	const explain = (app: ReturnType<typeof extensionHost>, text: string) =>
@@ -980,6 +981,26 @@ test("writeは実際のsandboxの中で書き、判定を通らずに届いた�
 	assert.equal(readFileSync(join(outside, "full.txt"), "utf8"), content);
 });
 
+test("sandboxの中のeditは、判定したパスが開けないときに、判定していない別表記のファイルへ進まない", { skip: cannotRun }, async () => {
+	const root = dir("candidates", "project");
+	// 書かれた名前の途中がファイル (ENOTDIR)。Pi の既定の I/O はそこで止まるので、guard もそのパスで判定する。
+	writeFileSync(join(root, "d\u00A01"), "");
+	const other = join(dir("candidates", "project", "d 1"), "file.txt");
+	writeFileSync(other, "before\n");
+	writeFileSync(join(root, "it\u2019s.txt"), "before\n");
+	const app = extensionHost();
+	guard(app.pi);
+	app.ctx.cwd = root;
+	await app.emit("session_start");
+	const edit = app.registeredTools.get("edit")!;
+	const edits = [{ oldText: "before", newText: "after" }];
+	assert.equal((await attempt(edit, { path: "d\u00A01/file.txt", edits }, app.ctx, "call-1")).ok, false);
+	assert.equal(readFileSync(other, "utf8"), "before\n");
+	// 判定したのが別表記のほうなら、それを開く。
+	assert.equal((await attempt(edit, { path: "it's.txt", edits }, app.ctx, "call-2")).ok, true);
+	assert.equal(readFileSync(join(root, "it\u2019s.txt"), "utf8"), "after\n");
+});
+
 test("確認で人が承認したedit/writeは、その呼び出しの、承認されたパスにだけsandboxの外で届く", { skip: cannotRun }, async () => {
 	const root = dir("approved", "project");
 	const outside = dir("approved", "outside");
@@ -1014,6 +1035,22 @@ test("確認で人が承認したedit/writeは、その呼び出しの、承認�
 	await app.emit("tool_execution_end", { toolName: "write", toolCallId: "never-ran", result: {}, isError: true });
 	assert.equal((await attempt(write, { path: target, content: "stale\n" }, app.ctx, "never-ran")).ok, false);
 	assert.equal(readFileSync(target, "utf8"), "after\n");
+
+	// edit は書かれた名前が無ければ別表記の名前を開く。訊くのも承認するのも、実際に開くほうのパス。
+	const curly = join(outside, "it\u2019s.txt");
+	const straight = join(outside, "it's.txt");
+	const edits = [{ oldText: "before", newText: "after" }];
+	writeFileSync(curly, "before\n");
+	assert.equal(await call("edit", "variant", { path: straight }), undefined);
+	assert.equal(app.confirmations.at(-1)!.split("\n")[1], curly);
+	assert.equal((await attempt(edit, { path: straight, edits }, app.ctx, "variant")).ok, true);
+	assert.equal(readFileSync(curly, "utf8"), "after\n");
+	// 承認の後で開く先が変わっていたら、承認されていないほうには届かない。
+	writeFileSync(curly, "before\n");
+	assert.equal(await call("edit", "swapped", { path: straight }), undefined);
+	writeFileSync(straight, "before\n");
+	assert.equal((await attempt(edit, { path: straight, edits }, app.ctx, "swapped")).ok, false);
+	assert.deepEqual([curly, straight].map((path) => readFileSync(path, "utf8")), ["before\n", "before\n"]);
 });
 
 test("子の確認の置き場には、sandboxの中のbashから答えを置けない", { skip: cannotRun }, async () => {

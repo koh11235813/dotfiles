@@ -35,7 +35,7 @@
  */
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,17 +110,45 @@ function chezmoiManaged(writable: string[], launcher: string[]): Set<string> | "
 const usesChezmoi = (): boolean => existsSync(join(homedir(), ".config", "chezmoi")) || existsSync(join(homedir(), ".local", "share", "chezmoi"));
 
 /**
- * edit / write が実際に開くパス。Pi の resolveToCwd (dist/core/tools/path-utils.js、実体は utils/paths.js の
+ * write が実際に開くパス。Pi 1.11 の resolveToCwd (dist/core/tools/path-utils.js、実体は utils/paths.js の
  * resolvePath) と同じ手順をなぞる。SDK が export していないので写している。
- * 手順がずれると `@/abs/path` や `file:///abs/path` が cwd 配下の名前に見えて、判定と書き込み先が食い違う。
+ * 手順がずれると `~/path` や `file:///abs/path` が cwd 配下の名前に見えて、判定と書き込み先が食い違う。
  */
 export function targetPath(input: string, cwd: string): string {
-	let path = input.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
-	if (path.startsWith("@")) path = path.slice(1);
+	let path = input;
 	if (path === "~") path = homedir();
 	else if (path.startsWith("~/")) path = join(homedir(), path.slice(2));
 	else if (/^file:\/\//.test(path)) path = fileURLToPath(path);
 	return resolve(cwd, path);
+}
+
+/**
+ * edit / read / grep / find / ls が開きうるパス。Pi は書かれた名前が無ければ、macOS の別表記 (スクリーンショット名の
+ * AM/PM 前の空白、NFD、曲がった引用符) と、Unicode の空白を普通の空白にした名前とその別表記を、この順に探す
+ * (path-utils.js の readCandidates の写し)。書かれた名前だけで判定すると、別表記の名前で置いた symlink 越しに読める。
+ * 解決した後のパスを変えないのは、Pi が cwd とホームディレクトリの名前を変えないから。
+ */
+export function candidatePaths(input: string, cwd: string): string[] {
+	const written = /^file:\/\//.test(input) ? fileURLToPath(input) : input;
+	const spellings = [written, written.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ")].flatMap((path) => {
+		const nfd = path.normalize("NFD");
+		return [path, path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, path.replace(/'/g, "\u2019"), nfd.replace(/'/g, "\u2019")];
+	});
+	return [...new Set(spellings.map((path) => targetPath(path, cwd)))];
+}
+
+/** 候補のうち Pi が開くもの。最初に在るもので、どれも無ければ書かれた名前 (path-utils.js の resolveReadPath と同じ選び方)。 */
+export function openedPath(candidates: string[]): string {
+	const found = candidates.find((path) => {
+		try {
+			lstatSync(path);
+			return true;
+		} catch (error) {
+			// 調べられなかったものは「無い」ではない。Pi もそこで探すのをやめる。
+			return (error as NodeJS.ErrnoException).code !== "ENOENT";
+		}
+	});
+	return found ?? candidates[0];
 }
 
 /** edit / write の先が書ける場所の外。規則表と同じ形にして、confirm と UI なしの遮断を既存の枠に任せる。 */
@@ -146,22 +174,16 @@ function gitLocked(locks: Lock[]): Rule {
 }
 
 /**
- * read は無いパスを macOS の別表記 (スクリーンショット名の AM/PM 前の空白、NFD、曲がった引用符) で探し直す
- * (path-utils.js の resolveReadPath)。元の名前だけで判定すると、cwd に別表記の名前で置いた symlink 越しに読める。
+ * 組み込み reader と edit の先が読ませない場所。sandbox の中の bash と同じ表で、こちらは人に訊ける。
+ * candidates (candidatePaths) は、今は無いものも数える。判定の後で作られると開く先が変わる。
  */
-function readVariants(path: string): string[] {
-	const nfd = path.normalize("NFD");
-	return [path, path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, path.replace(/'/g, "\u2019"), nfd.replace(/'/g, "\u2019")];
-}
-
-/** 組み込み reader と edit の先が読ませない場所。sandbox の中の bash と同じ表で、こちらは人に訊ける。 */
-function readDeniedPath(denied: string[]): Rule {
+function readDeniedPath(denied: string[], candidates: string[]): Rule {
 	return {
 		id: "read-denied",
 		decision: "confirm",
 		reason:
 			"This path holds credentials (SSH keys, tokens, shell secrets) and reading it needs the user's approval. Do not retry or route around this; sandboxed bash cannot read it either. Report what you needed from it.",
-		matches: (path) => readVariants(path).some((variant) => inside(denied, variant)),
+		matches: () => candidates.some((path) => inside(denied, path)),
 	};
 }
 
@@ -190,8 +212,14 @@ const GIT_CONFIG_NOT_SAVED =
 const GIT_LOCK_KEPT =
 	"guard[git-locked]: The sandbox keeps .git/config and .git/hooks read-only, so they, and the repository directory that contains them, cannot be written, removed or moved from here; what the command above left behind stays. Do not retry or route around this; report what you wanted to remove or move, and the user can do it outside the sandbox.";
 
-/** git が config を書けなかった行の、config のパス。git は相対で出す (`.git/config`。`git -C sub` でも同じ)。 */
-const configNotWritten = (line: string): string | undefined => /could not write config file (.+): [^:]+$/.exec(line)?.[1];
+/**
+ * git が config を書けなかった行の、config のパス。git は相対で出す (`.git/config`。`git -C sub` でも同じ)。
+ * 後の文面は、書く前に確かめて断る git 2.98 のもの。2.98 も `--rename-section` などでは前の文面を出す。
+ */
+const configNotWritten = (line: string): string | undefined => {
+	const found = /could not write config file (.+): [^:]+$|\bfile (.+) unwritable: [^:]+$/.exec(line);
+	return found?.[1] ?? found?.[2];
+};
 
 /** リポジトリの中の config の名前。相対のパスは、コマンドが cd した後の場所からなので、どのリポジトリのものかは決められない。 */
 const GIT_CONFIG_PATH = /(^|\/)\.git\/(modules\/.+\/)?config$/;
@@ -461,27 +489,35 @@ export default function (pi: ExtensionAPI) {
 	 * `tool_call` のパス判定が決めるのは呼び出しを通すかどうかだけ。判定と実際に開くパスがずれても、読み書きは OS の境界で止まる。
 	 * モードは呼び出しのたびに読むので、定義を呼び出しごとに作る (公式 sample の ssh.ts と同じ形)。
 	 *
+	 * path は、write なら targetPath、edit なら openedPath。
+	 *
 	 * 人が確認で承認した呼び出しも Pi の既定に任せる。承認されるのは sandbox が止める先 (書ける場所の外、git の場所) なので、
 	 * sandbox の中で行うと承認が嘘になる。承認は id とパスの両方に結び、1 回で消す。id だけに結ぶと、承認の後で
 	 * ほかの拡張の `tool_call` が書き換えた path まで外で開く。
 	 */
-	function fileIO(id: string, path: string, cwd: string) {
+	function fileIO(id: string, path: string) {
 		const allowed = approved.get(id);
 		approved.delete(id);
-		if (mode === "full" || allowed === targetPath(path, cwd)) return undefined;
+		if (mode === "full" || allowed === path) return undefined;
 		const argv = sandboxArgv(roots(), readDenied(), [...gitLocks(root, gitDir), ...cacheLocks()]);
 		if (!argv) throw new Error(`guard[sandbox]: no OS sandbox on ${process.platform}.`);
-		return fileOperations(argv);
+		const operations = fileOperations(argv);
+		// edit は候補 (candidatePaths) を access で探し直す。判定したパス以外は無いと答え、判定していない候補を開かせない。
+		const access = async (candidate: string) => {
+			if (candidate !== path) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+			await operations.access(candidate);
+		};
+		return { ...operations, access };
 	}
 	pi.registerTool({
 		...createWriteToolDefinition(process.cwd()),
 		execute: async (id, params, signal, onUpdate, ctx) =>
-			createWriteToolDefinition(process.cwd(), { operations: fileIO(id, params.path, ctx.cwd) }).execute(id, params, signal, onUpdate, ctx),
+			createWriteToolDefinition(process.cwd(), { operations: fileIO(id, targetPath(params.path, ctx.cwd)) }).execute(id, params, signal, onUpdate, ctx),
 	});
 	pi.registerTool({
 		...createEditToolDefinition(process.cwd()),
 		execute: async (id, params, signal, onUpdate, ctx) =>
-			createEditToolDefinition(process.cwd(), { operations: fileIO(id, params.path, ctx.cwd) }).execute(id, params, signal, onUpdate, ctx),
+			createEditToolDefinition(process.cwd(), { operations: fileIO(id, openedPath(candidatePaths(params.path, ctx.cwd))) }).execute(id, params, signal, onUpdate, ctx),
 	});
 
 	pi.registerCommand("permissions", {
@@ -635,16 +671,18 @@ export default function (pi: ExtensionAPI) {
 			subject = String((event.input as { command?: unknown }).command ?? "");
 			rule = evaluate(BASH_RULES, subject);
 		} else if (isToolCallEventType("edit", event) || isToolCallEventType("write", event)) {
-			subject = targetPath(event.input.path, ctx.cwd);
+			const candidates = candidatePaths(event.input.path, ctx.cwd);
+			subject = event.toolName === "edit" ? openedPath(candidates) : targetPath(event.input.path, ctx.cwd);
 			const rules = [...PATH_RULES, chezmoiRule(ctx)];
 			// edit は書く前に読み、結果の diff で周りの行を返す。
-			if (mode !== "full" && event.toolName === "edit") rules.push(readDeniedPath(readDenied()));
+			if (mode !== "full" && event.toolName === "edit") rules.push(readDeniedPath(readDenied(), candidates));
 			if (mode === "normal" || mode === "ask") rules.push(gitLocked(gitLocks(root, gitDir)), outsideRoots(roots()));
 			rule = evaluate(rules, subject);
 		} else if (mode !== "full" && ["read", "grep", "find", "ls"].includes(event.toolName)) {
 			// read 以外は path を省け、そのとき cwd を見る。
-			subject = targetPath((event.input as { path?: string }).path || ".", ctx.cwd);
-			const rules = [readDeniedPath(readDenied())];
+			const candidates = candidatePaths((event.input as { path?: string }).path || ".", ctx.cwd);
+			subject = openedPath(candidates);
+			const rules = [readDeniedPath(readDenied(), candidates)];
 			if (event.toolName === "grep" || event.toolName === "find") rules.push(containsReadDenied(readDenied()));
 			rule = evaluate(rules, subject);
 		}

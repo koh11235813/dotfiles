@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import guard, { targetPath } from "../index.ts";
+import guard, { candidatePaths, openedPath, targetPath } from "../index.ts";
 import { GUARD_LOADED, PERMISSIONS_ENTRY } from "../permissions.ts";
 import { SHARED_TMP_PATHS, sandbox, sandboxAvailable } from "../sandbox.ts";
 import { extensionHost } from "../../../tests/extension-host.ts";
@@ -252,13 +252,24 @@ test("edit/writeの判定はPiが実際に開くパスで行う (@・file://・~
 	app.ctx.cwd = root;
 	app.ctx.hasUI = false;
 	await app.emit("session_start");
-	for (const path of ["@file.txt", `@${root}/file.txt`, `file://${root}/file.txt`, "a\u00A0b.txt", "@~/project-in-home/../../forms/project/file.txt"]) {
+	writeFileSync(join(outside, "file.txt"), "outside\n");
+	// 先頭の `@` は名前の一部で、後ろが絶対パスや `~` でも cwd の中を指す。
+	for (const path of ["@file.txt", `@${root}/file.txt`, `@${outside}/file.txt`, "@~/file.txt", "@../outside/file.txt", `file://${root}/file.txt`, "a\u00A0b.txt"]) {
 		assert.equal(await app.emit("tool_call", call("write", { path })), undefined, path);
+		assert.equal(await app.emit("tool_call", call("edit", { path })), undefined, path);
 	}
-	for (const path of [`@${outside}/file.txt`, `file://${outside}/file.txt`, "@~/file.txt", "~", "@../outside/file.txt", "es\u00A0cape/file.txt", "es\u3000cape/file.txt", "file.txt\0", `${outside}/file.txt\0.txt`]) {
+	for (const path of [`${outside}/file.txt`, `file://${outside}/file.txt`, "~/file.txt", "~", "../outside/file.txt", "es cape/file.txt", "file.txt\0", `${outside}/file.txt\0.txt`]) {
 		assert.ok(blocked(await app.emit("tool_call", call("write", { path }))), path);
 		assert.ok(blocked(await app.emit("tool_call", call("edit", { path }))), path);
 	}
+	// write は書かれた名前のまま作る。edit はその名前が無ければ、空白を普通の空白にした名前を開く。
+	for (const path of ["es\u00A0cape/file.txt", "es\u3000cape/file.txt"]) {
+		assert.equal(await app.emit("tool_call", call("write", { path })), undefined, path);
+		assert.ok(blocked(await app.emit("tool_call", call("edit", { path }))), path);
+	}
+	// 書かれた名前が在れば、edit もそちらを開く。
+	writeFileSync(join(dir("forms", "project", "es\u3000cape"), "file.txt"), "inside\n");
+	assert.equal(await app.emit("tool_call", call("edit", { path: "es\u3000cape/file.txt" })), undefined);
 });
 
 test("ホームディレクトリで起動するとcwdは書ける場所にならず、/permissionsがそれを示す", async () => {
@@ -1086,6 +1097,12 @@ test("bashの結果に、gitの場所を書けなかったことの説明を足�
 		`error: could not write config file ${root}/app/.git/config: Operation not permitted\n`,
 		"error: could not write config file .git/modules/lib/deep/config: Device or resource busy\n",
 		`error: could not write config file ${store}/config: Operation not permitted\n`,
+		// git 2.98 は書く前に確かめて、別の文面で断る (macOS で実測。Linux の errno は合成)。
+		"error: file .git/config unwritable: Operation not permitted\nerror: file .git/config unwritable: Operation not permitted\nerror: file .git/config unwritable: Operation not permitted\nbranch 'topic' set up to track 'main'.\n",
+		"error: file .git/config unwritable: Read-only file system\n",
+		`error: file ${root}/app/.git/config unwritable: Operation not permitted\n`,
+		"error: file .git/modules/lib/deep/config unwritable: Operation not permitted\n",
+		`error: file ${store}/config unwritable: Operation not permitted\n`,
 	]) {
 		assert.deepEqual(await notes(text), [unsaved], text);
 	}
@@ -1118,6 +1135,8 @@ test("bashの結果に、gitの場所を書けなかったことの説明を足�
 		"rm: sub/.git/hooks-old/x: Operation not permitted\n",
 		"error: could not write config file /home/u/.gitconfig: Operation not permitted\n",
 		`error: could not write config file ${base}/lockednote/other.git/config: Operation not permitted\n`,
+		"error: file /home/u/.gitconfig unwritable: Permission denied\n",
+		`error: file ${base}/lockednote/other.git/config unwritable: Operation not permitted\n`,
 		"error: could not lock config file .git/config: File exists\n",
 	]) {
 		assert.equal(await result(text), undefined, text);
@@ -1174,13 +1193,15 @@ test("full以外では読ませない場所へのread/grep/find/ls/editを確認
 		symlinkSync(join(home, ".ssh"), join(root, "keys"));
 		// read は無い名前を別表記で探し直す。まっすぐな引用符で訊くと、曲がった引用符の symlink が開く。
 		symlinkSync(join(home, ".ssh", "id_test"), join(root, "it\u2019s"));
+		// 普通でない空白で訊いても、普通の空白の名前が開く。
+		symlinkSync(join(home, ".ssh"), join(root, "my keys"));
 		const app = extensionHost();
 		guard(app.pi);
 		app.ctx.cwd = root;
 		await app.emit("session_start");
 		for (const name of ["grep", "find", "ls"]) app.tools.push({ name, sourceInfo: { source: "builtin", path: `builtin:${name}` } });
 		// ~/.aws は無い。無くても数える。
-		const denied = ["~/.env", "~/.ssh", "~/.ssh/id_test", "../.ssh/id_test", "keys/id_test", "keys", "@~/.zshenv", `file://${home}/.netrc`, "~/.aws/credentials", "~/.pypirc", "../.pypirc"];
+		const denied = ["~/.env", "~/.ssh", "~/.ssh/id_test", "../.ssh/id_test", "keys/id_test", "keys", "my\u00A0keys", "my\u3000keys/id_test", "~/.zshenv", `file://${home}/.netrc`, "~/.aws/credentials", "~/.pypirc", "../.pypirc"];
 		const tools = ["read", "grep", "find", "ls", "edit"];
 		for (const mode of ["normal", "ask", "readonly"]) {
 			await app.command("permissions", mode);
@@ -1200,7 +1221,7 @@ test("full以外では読ませない場所へのread/grep/find/ls/editを確認
 			assert.ok(blocked(await app.emit("tool_call", call("read", { path: "it's" }))));
 			const asked = app.confirmations.length;
 			// 隣の名前や普通のファイル、path を省いた検索には訊かない。
-			for (const path of ["plain.txt", "~/.sshrc", "~/.env.example", "~/.config/aws", "~/.pypirc.bak", undefined]) {
+			for (const path of ["plain.txt", "~/.sshrc", "~/.env.example", "~/.config/aws", "~/.pypirc.bak", "@~/.zshenv", undefined]) {
 				for (const toolName of tools.slice(1, 4)) assert.equal(await app.emit("tool_call", call(toolName, { path })), undefined, `${mode} ${toolName} ${path}`);
 			}
 			assert.equal(await app.emit("tool_call", call("read", { path: "plain.txt" })), undefined);
@@ -1231,6 +1252,7 @@ test("grep/findに読ませない場所の親ディレクトリを渡したら�
 	try {
 		writeFileSync(join(dir("home", ".ssh"), "id_test"), "SECRET\n");
 		symlinkSync(home, join(root, "homelink"));
+		symlinkSync(home, join(root, "home link"));
 		const app = extensionHost();
 		guard(app.pi);
 		app.ctx.cwd = root;
@@ -1239,7 +1261,7 @@ test("grep/findに読ませない場所の親ディレクトリを渡したら�
 		for (const mode of ["normal", "ask", "readonly"]) {
 			await app.command("permissions", mode);
 			for (const toolName of ["grep", "find"]) {
-				for (const path of ["~", "..", "/", "homelink", "@~/"]) {
+				for (const path of ["~", "..", "/", "homelink", "home\u00A0link", "~/"]) {
 					app.approve(false);
 					const result = await app.emit("tool_call", call(toolName, { path, pattern: "SECRET" })) as { block: boolean; reason: string };
 					assert.equal(result?.block, true, `${mode} ${toolName} ${path}`);
@@ -1251,7 +1273,7 @@ test("grep/findに読ませない場所の親ディレクトリを渡したら�
 			// 中に読ませない場所が無い検索、降りない ls、1 つのファイルを読む read には訊かない。
 			const asked = app.confirmations.length;
 			for (const toolName of ["grep", "find"]) {
-				for (const path of [undefined, ".", "~/parent-project", "/usr"]) assert.equal(await app.emit("tool_call", call(toolName, { path })), undefined, `${mode} ${toolName} ${path}`);
+				for (const path of [undefined, ".", "~/parent-project", "/usr", "@~/"]) assert.equal(await app.emit("tool_call", call(toolName, { path })), undefined, `${mode} ${toolName} ${path}`);
 			}
 			assert.equal(await app.emit("tool_call", call("ls", { path: "~" })), undefined);
 			assert.equal(await app.emit("tool_call", call("read", { path: "~/parent-project/file.txt" })), undefined);
@@ -1273,17 +1295,36 @@ test("grep/findに読ませない場所の親ディレクトリを渡したら�
 	}
 });
 
-test("targetPath は動いている release の resolveToCwd と同じパスを返す", async () => {
-	// 写しなので、Pi の更新で手順が変わると判定と書き込み先が黙ってずれる。release の実物と突き合わせて気づけるようにする。
-	const { resolveToCwd } = await import(new URL("./core/tools/path-utils.js", SDK).href);
+test("targetPath と candidatePaths は、動いている release の resolveToCwd と readCandidates と同じパスを返す", async () => {
+	// 写しなので、Pi の更新で手順が変わると判定と読み書きの先が黙ってずれる。release の実物と突き合わせて気づけるようにする。
+	const { readCandidates, resolveToCwd } = await import(new URL("./core/tools/path-utils.js", SDK).href);
 	const inputs = [
 		"a.txt", "./a/../b.txt", "../out.txt", "/abs/a.txt", "~", "~/a.txt", "~user/a.txt",
 		"@a.txt", "@/abs/a.txt", "@~/a.txt", "@@a.txt", "@file:///abs/a.txt",
 		"file:///abs/a%20b.txt", "file://localhost/abs/a.txt", "FILE:///abs/a.txt",
 		"a\u00A0b.txt", "a\u2009b.txt", "a\u202Fb.txt", "a\u3000b.txt", "a\u200Bb.txt", "\u00A0@a.txt",
+		"\u00A0~/a.txt", "~/it's\u3000caf\u00E9 1.00 PM.png", "/abs/it's/caf\u00E9\u00A0AM.png",
+		"file:///abs/it's%E3%80%80caf%C3%A9%201.00%20PM.png", "file:///abs/100%25%20it's.txt",
 		" a.txt ", "", ".",
 	];
-	for (const input of inputs) {
-		assert.equal(targetPath(input, "/work/dir"), resolveToCwd(input, "/work/dir"), JSON.stringify(input));
+	// cwd は書かれたまま使い、別表記にしない。
+	for (const cwd of ["/work/dir", "/work/it's caf\u00E9\u3000dir"]) {
+		for (const input of inputs) {
+			assert.equal(targetPath(input, cwd), resolveToCwd(input, cwd), JSON.stringify(input));
+			assert.deepEqual(candidatePaths(input, cwd), readCandidates(input, cwd).map(({ absolutePath }: { absolutePath: string }) => absolutePath), JSON.stringify(input));
+		}
+	}
+});
+
+test("openedPath は動いている release の resolveReadPath と同じく、最初に在る候補を選ぶ", async () => {
+	const { resolveReadPath } = await import(new URL("./core/tools/path-utils.js", SDK).href);
+	const cwd = dir("opened", "it's");
+	for (const name of ["plain name", "both name", "both\u00A0name", "it\u2019s", "a file"]) writeFileSync(join(cwd, name), "");
+	symlinkSync(join(cwd, "gone"), join(cwd, "dangling\u00A0link"));
+	writeFileSync(join(cwd, "dangling link"), "");
+	const opened = (input: string) => openedPath(candidatePaths(input, cwd));
+	for (const [input, name] of [["plain\u00A0name", "plain name"], ["both\u00A0name", "both\u00A0name"], ["it's", "it\u2019s"], ["dangling\u00A0link", "dangling\u00A0link"], ["no\u00A0such", "no\u00A0such"], ["a\u00A0file/x", "a file/x"], ["x\0", "x\0"]]) {
+		assert.equal(opened(input), join(cwd, name), JSON.stringify(input));
+		assert.equal(opened(input), resolveReadPath(input, cwd), JSON.stringify(input));
 	}
 });
